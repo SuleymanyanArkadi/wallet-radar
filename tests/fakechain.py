@@ -3,6 +3,7 @@
 from app.rpc import RangeLimit, Reverted, RpcUnavailable, hex_to_int
 from app.services.scanner import address_topic
 
+APPROVAL = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 ME = "0x" + "11" * 20
 OTHER = "0x" + "22" * 20
@@ -41,6 +42,18 @@ class FakeChain:
                 "address": token,
                 "topics": [TRANSFER, address_topic(sender), address_topic(to)],
                 "data": hex(amount),
+                "blockNumber": hex(block),
+                "transactionHash": tx,
+                "logIndex": hex(idx),
+            }
+        )
+
+    def approve(self, block: int, token: str, owner: str, spender: str, value: int, tx: str, idx=0):
+        self.logs.append(
+            {
+                "address": token,
+                "topics": [APPROVAL, address_topic(owner), address_topic(spender)],
+                "data": hex(value),
                 "blockNumber": hex(block),
                 "transactionHash": tx,
                 "logIndex": hex(idx),

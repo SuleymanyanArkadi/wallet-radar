@@ -271,3 +271,72 @@ async def test_price_feed_caches_and_survives_failures():
     assert await feed.usd("usd") == Decimal(1)
     assert await feed.usd(None) is None
     assert len(calls) == 1
+
+
+async def add_approval(sessions, amount, token=USDC, **watch_options):
+    watch = await add_events(sessions, count=0)
+    async with sessions.begin() as session:
+        for key, value in watch_options.items():
+            setattr(await session.get(Watch, watch.id), key, value)
+        session.add(
+            Event(
+                watch_id=watch.id,
+                chain_id=1,
+                kind="approval",
+                direction="out",
+                token_address=token,
+                counterparty=OTHER,
+                amount=amount,
+                tx_hash="0xap",
+                log_index=4,
+                block_number=8,
+            )
+        )
+    return watch
+
+
+async def test_an_unlimited_approval_is_flagged_and_links_to_a_review_page(sessions):
+    await add_approval(sessions, 2**256 - 1)
+    telegram = FakeTelegram()
+
+    await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES)
+
+    text = telegram.sent[0].text
+    assert "⚠️ Unlimited approval granted" in text
+    assert "Allowance: unlimited" in text
+    assert "can move all your USDC" in text
+    assert (
+        "https://revoke.cash/address/0x1111111111111111111111111111111111111111?chainId=1" in text
+    )
+
+
+async def test_a_limited_approval_shows_the_amount(sessions):
+    await add_approval(sessions, 250_000_000)
+    telegram = FakeTelegram()
+
+    await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES)
+
+    text = telegram.sent[0].text
+    assert "🔓 Approval granted" in text and "Allowance: 250 USDC" in text
+    assert "can move all" not in text
+
+
+async def test_a_revocation_is_reported_without_a_warning(sessions):
+    await add_approval(sessions, 0)
+    telegram = FakeTelegram()
+
+    await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES)
+
+    text = telegram.sent[0].text
+    assert "🔒 Approval revoked" in text and "Allowance" not in text
+
+
+async def test_approvals_ignore_the_dust_and_unknown_token_filters(sessions):
+    # The owner granted it, so it is never spam: even a minimum and hidden tokens do not apply.
+    await add_approval(
+        sessions, 5, token="0x" + "bb" * 20, min_usd=Decimal(1000), hide_unknown=True
+    )
+    telegram = FakeTelegram()
+
+    assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 1
+    assert "Not a well-known token" in telegram.sent[0].text

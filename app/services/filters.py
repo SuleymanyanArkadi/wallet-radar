@@ -28,6 +28,8 @@ async def usd_value(event: Event, prices: PriceFeed) -> Decimal | None:
 
 
 async def wanted(event: Event, watch: Watch, prices: PriceFeed) -> bool:
+    if event.kind == "approval":
+        return True  # only the owner can grant one, so it is never spam, whatever the token
     if event.kind == "erc20" and known_token(event.chain_id, event.token_address) is None:
         return not watch.hide_unknown
     if watch.min_usd > 0:

@@ -28,7 +28,63 @@ def wallet_name(watch: Watch) -> str:
     return f"{escape(watch.label)} ({address})" if watch.label else address
 
 
+UNLIMITED = 2**255  # wallets send 2**256 - 1 for "unlimited"
+
+
+def _token_amount(event: Event, known, token: Token | None) -> str:
+    if known:
+        return f"{format_amount(event.amount, known.decimals)} {escape(known.symbol)}"
+    if token and token.decimals is not None:
+        return f"{format_amount(event.amount, token.decimals)} {escape(token.symbol or 'tokens')}"
+    return f"{int(event.amount)} units of an unrecognized token"
+
+
+def describe_approval(event: Event, watch: Watch, token: Token | None) -> str:
+    chain = BY_ID[event.chain_id]
+    known = known_token(event.chain_id, event.token_address)
+    name = known.symbol if known else (token.symbol if token and token.symbol else None)
+    token_address = checksummed(event.token_address)
+    spender = checksummed(event.counterparty)
+    token_text = escape(name or short(token_address))
+    token_link = f'<a href="{chain.explorer}/token/{token_address}">{token_text}</a>'
+    spender_link = f'<a href="{chain.explorer}/address/{spender}">{short(spender)}</a>'
+    revoked = int(event.amount) == 0
+    unlimited = int(event.amount) >= UNLIMITED
+
+    if revoked:
+        heading = "🔒 Approval revoked"
+    elif unlimited:
+        heading = "⚠️ Unlimited approval granted"
+    else:
+        heading = "🔓 Approval granted"
+    lines = [
+        f"<b>{heading}</b>",
+        f"Wallet: {wallet_name(watch)}",
+        f"Network: {escape(chain.name)}",
+        f"Token: {token_link}",
+        f"Spender: {spender_link}",
+    ]
+    if not revoked:
+        allowance = "unlimited" if unlimited else _token_amount(event, known, token)
+        lines.append(f"Allowance: {allowance}")
+        if unlimited:
+            lines.append(
+                f"This contract can move all your {escape(name or 'tokens')} on this network "
+                "until you revoke it. Make sure you meant to do this."
+            )
+        lines.append(
+            f'<a href="https://revoke.cash/address/{checksummed(watch.address)}'
+            f'?chainId={chain.chain_id}">Review or revoke approvals</a>'
+        )
+    if known is None:
+        lines.append("⚠️ Not a well-known token: anyone can create a token with any name.")
+    lines.append(f'<a href="{chain.explorer}/tx/{event.tx_hash}">View transaction</a>')
+    return "\n".join(lines)
+
+
 def describe(event: Event, watch: Watch, token: Token | None) -> str:
+    if event.kind == "approval":
+        return describe_approval(event, watch, token)
     chain = BY_ID[event.chain_id]
     known = known_token(event.chain_id, event.token_address)
     if event.kind == "native":

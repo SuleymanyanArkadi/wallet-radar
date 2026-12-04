@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.chains import Chain
 from app.db.models import ChainCursor, Event, Watch
-from app.rpc import TRANSFER_TOPIC, RangeLimit, gather_limited, hex_to_int
+from app.rpc import APPROVAL_TOPIC, TRANSFER_TOPIC, RangeLimit, gather_limited, hex_to_int
 from app.services.tokens import fetch_metadata, known_tokens, save_tokens
 
 log = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ async def _scan_range(
         by_address.setdefault(watch.address, []).append(watch)
 
     found = await _token_transfers(rpc, by_address, start, end)
+    found += await _approvals(rpc, by_address, start, end)
     if chain.scan_native:
         found += await _native_transfers(rpc, by_address, start, end)
 
@@ -143,12 +144,15 @@ async def _scan_range(
         for watch in item["watches"]:
             if item["block"] < watch.start_block:
                 continue
-            direction, other = _direction(watch.address, item["from"], item["to"])
+            if item["kind"] == "approval":
+                direction, other = "out", item["to"]  # only the owner can grant an allowance
+            else:
+                direction, other = _direction(watch.address, item["from"], item["to"])
             rows.append(
                 {
                     "watch_id": watch.id,
                     "chain_id": chain.chain_id,
-                    "kind": "erc20" if item["token"] else "native",
+                    "kind": item["kind"],
                     "direction": direction,
                     "token_address": item["token"],
                     "counterparty": other,
@@ -200,6 +204,7 @@ async def _token_transfers(
         matched = {w.id: w for a in (sender, recipient) for w in by_address.get(a, [])}
         found.append(
             {
+                "kind": "erc20",
                 "token": entry["address"].lower(),
                 "from": sender,
                 "to": recipient,
@@ -210,6 +215,35 @@ async def _token_transfers(
                 "watches": list(matched.values()),
             }
         )
+    return found
+
+
+async def _approvals(
+    rpc: ChainRpc, by_address: dict[str, list[Watch]], start: int, end: int
+) -> list[dict]:
+    """Allowances granted by a watched address (ERC-20 Approval, the owner is topic 1)."""
+    addresses = list(by_address)
+    found = []
+    for offset in range(0, len(addresses), ADDRESS_CHUNK):
+        chunk = [address_topic(a) for a in addresses[offset : offset + ADDRESS_CHUNK]]
+        for entry in await rpc.get_logs(start, end, [APPROVAL_TOPIC, chunk]):
+            if len(entry["topics"]) != 3:  # four topics would be an NFT approval
+                continue
+            owner, spender = topic_address(entry["topics"][1]), topic_address(entry["topics"][2])
+            found.append(
+                {
+                    "kind": "approval",
+                    "token": entry["address"].lower(),
+                    "from": owner,
+                    "to": spender,
+                    # An allowance of 0 is a revocation, so zero is kept here.
+                    "amount": hex_to_int(entry["data"]) if entry["data"] not in ("0x", "") else 0,
+                    "tx": entry["transactionHash"],
+                    "log_index": hex_to_int(entry["logIndex"]),
+                    "block": hex_to_int(entry["blockNumber"]),
+                    "watches": list(by_address.get(owner, [])),
+                }
+            )
     return found
 
 
@@ -236,6 +270,7 @@ async def _native_transfers(
         matched = {w.id: w for a in (sender, recipient) for w in by_address.get(a, [])}
         found.append(
             {
+                "kind": "native",
                 "token": None,
                 "from": sender,
                 "to": recipient or None,

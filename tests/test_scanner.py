@@ -198,3 +198,43 @@ async def test_zero_value_token_transfers_are_ignored(sessions, watch):
 
     assert await scan(sessions, node) == 1
     assert [e.tx_hash for e in await events(sessions)] == ["0xreal"]
+
+
+MAX_UINT = 2**256 - 1
+
+
+async def test_approvals_granted_by_the_wallet_are_found(sessions, watch):
+    node = FakeChain()
+    node.approve(93, USDC, ME, OTHER, 500_000, "0xlimited")
+    node.approve(94, USDC, ME, OTHER, MAX_UINT, "0xunlimited")
+    node.approve(95, USDC, ME, OTHER, 0, "0xrevoked")  # zero is a revocation, not noise
+    node.approve(96, USDC, STRANGER, OTHER, 5, "0xnotours")
+
+    assert await scan(sessions, node) == 3
+
+    rows = await events(sessions)
+    assert [(e.kind, e.direction, e.counterparty, int(e.amount)) for e in rows] == [
+        ("approval", "out", OTHER, 500_000),
+        ("approval", "out", OTHER, MAX_UINT),
+        ("approval", "out", OTHER, 0),
+    ]
+    assert {e.token_address for e in rows} == {USDC}
+
+
+async def test_nft_approvals_are_not_reported(sessions, watch):
+    node = FakeChain()
+    node.approve(93, USDC, ME, OTHER, 7, "0xnft")
+    node.logs[-1]["topics"].append("0x" + "00" * 32)  # an ERC-721 approval carries a token id
+
+    assert await scan(sessions, node) == 0
+
+
+async def test_approvals_are_found_on_chains_without_native_scanning(sessions):
+    async with sessions.begin() as session:
+        session.add(User(telegram_id=1, full_name="Ann"))
+        await session.flush()
+        session.add(Watch(user_id=1, chain_id=NO_NATIVE.chain_id, address=ME, start_block=90))
+    node = FakeChain(head=130)
+    node.approve(93, USDC, ME, OTHER, 1, "0xa")
+
+    assert await scan(sessions, node, NO_NATIVE) == 1

@@ -13,7 +13,8 @@ HELP = (
     "/watch 0x… [name]: start watching a wallet\n"
     "/wallets: see your wallets, change networks, filters, pause or remove\n"
     "/balance: what a wallet holds on each network\n\n"
-    "You get a message for every new transfer of the native coin or of a token."
+    "You get a message for every new transfer of the native coin or of a token, and when "
+    "the wallet approves a contract to spend its tokens (unlimited approvals are flagged)."
 )
 
 
