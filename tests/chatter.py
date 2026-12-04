@@ -19,6 +19,10 @@ class RecordingSession(BaseSession):
 
     async def make_request(self, bot, method, timeout=None):  # noqa: ASYNC109 (aiogram API)
         self.sent.append(method)
+        if isinstance(method, SendMessage):  # handlers may edit the message they just sent
+            chat = Chat(id=method.chat_id, type="private")
+            reply = Message(message_id=900, date=datetime.now(UTC), chat=chat, text=method.text)
+            return reply.as_(bot)
         return True
 
     async def stream_content(self, *args, **kwargs):
@@ -48,6 +52,14 @@ class Chatter:
         update = Update(update_id=self.updates, message=self._message(user, text))
         await DISPATCHER.feed_update(self.bot, update)
         return next(m for m in self.session.sent if isinstance(m, SendMessage))
+
+    async def tap_command(self, text: str, user: User = ANN) -> list:
+        """Sends a command and returns everything the bot did, not just the first message."""
+        self.updates += 1
+        self.session.sent.clear()
+        update = Update(update_id=self.updates, message=self._message(user, text))
+        await DISPATCHER.feed_update(self.bot, update)
+        return list(self.session.sent)
 
     async def tap(self, data: str, user: User = ANN) -> list:
         self.updates += 1

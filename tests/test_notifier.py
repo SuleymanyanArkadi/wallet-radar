@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramForbiddenError
@@ -7,10 +9,11 @@ from sqlalchemy import select
 from app.db.models import Event, Token, User, Watch
 from app.services.format import describe, format_amount
 from app.services.notifier import MAX_INDIVIDUAL, deliver_pending
+from app.services.prices import PriceFeed
 
 ME = "0x" + "11" * 20
 OTHER = "0x" + "22" * 20
-USDC = "0x" + "aa" * 20
+USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"  # the real one, so it is "known"
 
 
 class FakeTelegram(BaseSession):
@@ -98,7 +101,7 @@ async def test_token_transfers_use_the_token_symbol_and_decimals(sessions):
     await deliver_pending(bot_with(telegram), sessions)
 
     assert "Received 2.5 USDC" in telegram.sent[0].text
-    assert "Unrecognized token" not in telegram.sent[0].text
+    assert "Not a well-known token" not in telegram.sent[0].text
 
 
 async def test_unknown_tokens_get_a_warning(sessions):
@@ -107,7 +110,7 @@ async def test_unknown_tokens_get_a_warning(sessions):
         event = (await session.scalars(select(Event))).one()
     text = describe(event, watch, None)
 
-    assert "unrecognized token" in text and "⚠️" in text
+    assert "unrecognized token" in text and "⚠️ Not a well-known token" in text
 
 
 async def test_a_flood_is_summarized(sessions):
@@ -155,3 +158,116 @@ async def test_paused_wallets_get_nothing(sessions):
     telegram = FakeTelegram()
 
     assert await deliver_pending(bot_with(telegram), sessions) == 0
+
+
+FAKE_PRICES = PriceFeed(fetch=lambda: _prices({"ethereum": Decimal(2000)}))
+
+
+async def _prices(table):
+    return table
+
+
+async def configure(sessions, **values) -> None:
+    async with sessions.begin() as session:
+        for watch in await session.scalars(select(Watch)):
+            for key, value in values.items():
+                setattr(watch, key, value)
+
+
+async def suppressed(sessions) -> list[bool]:
+    async with sessions() as session:
+        return list(await session.scalars(select(Event.suppressed).order_by(Event.id)))
+
+
+async def test_unrecognized_tokens_are_hidden_by_default_and_can_be_shown(sessions):
+    await add_events(sessions, kind="erc20", token="0x" + "bb" * 20, amount=5)
+    telegram = FakeTelegram()
+
+    assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 0
+    assert await suppressed(sessions) == [True]  # kept in the table, never sent
+    assert await pending(sessions) == 0
+
+    async with sessions.begin() as session:  # a later event, after the user allows them
+        watch = (await session.scalars(select(Watch))).one()
+        watch.hide_unknown = False
+        session.add(
+            Event(
+                watch_id=watch.id,
+                chain_id=1,
+                kind="erc20",
+                direction="in",
+                token_address="0x" + "bb" * 20,
+                amount=7,
+                tx_hash="0xzz",
+                log_index=9,
+                block_number=6,
+            )
+        )
+    assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 1
+    assert "Not a well-known token" in telegram.sent[0].text
+
+
+async def test_minimum_skips_small_native_and_stablecoin_transfers(sessions):
+    await add_events(sessions, count=2, amount=10**15)  # 0.001 ETH = $2
+    await configure(sessions, min_usd=Decimal(10))
+    telegram = FakeTelegram()
+
+    assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 0
+    assert await suppressed(sessions) == [True, True]
+
+    async with sessions.begin() as session:
+        watch = (await session.scalars(select(Watch))).one()
+        session.add_all(
+            [
+                Event(  # $9.99 in USDC: below the minimum
+                    watch_id=watch.id,
+                    chain_id=1,
+                    kind="erc20",
+                    direction="in",
+                    token_address=USDC,
+                    amount=9_990_000,
+                    tx_hash="0xa",
+                    log_index=1,
+                    block_number=7,
+                ),
+                Event(  # $10.01: sent
+                    watch_id=watch.id,
+                    chain_id=1,
+                    kind="erc20",
+                    direction="in",
+                    token_address=USDC,
+                    amount=10_010_000,
+                    tx_hash="0xb",
+                    log_index=2,
+                    block_number=7,
+                ),
+            ]
+        )
+    assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 1
+    assert "10.01 USDC" in telegram.sent[0].text
+
+
+async def test_when_no_price_is_available_the_transfer_is_still_sent(sessions):
+    await add_events(sessions, amount=10**15)
+    await configure(sessions, min_usd=Decimal(1000))
+
+    async def down():
+        raise OSError("no network")
+
+    telegram = FakeTelegram()
+    assert await deliver_pending(bot_with(telegram), sessions, PriceFeed(fetch=down)) == 1
+
+
+async def test_price_feed_caches_and_survives_failures():
+    calls = []
+
+    async def fetch():
+        calls.append(1)
+        return {"ethereum": Decimal(1500)}
+
+    feed = PriceFeed(fetch=fetch)
+    assert await feed.usd("ethereum") == Decimal(1500)
+    assert await feed.usd("ethereum") == Decimal(1500)
+    assert await feed.usd("usd") == Decimal(1)
+    assert await feed.usd(None) is None
+    assert len(calls) == 1

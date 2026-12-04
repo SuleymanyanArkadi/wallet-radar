@@ -146,3 +146,27 @@ async def test_wallets_lists_and_opens_a_wallet(sessions):
     assert "1 wallet" in listing.text
     card = edited(await chat.tap(buttons(listing)["Treasury"]))
     assert ADDRESS in card.text
+
+
+async def test_filters_are_set_from_the_card_and_survive_network_changes(sessions):
+    chat = await start_chat(sessions)
+    reply = await chat.say(f"/watch {ADDRESS}")
+    assert "Minimum: off" in reply.text and "Unrecognized tokens: hidden" in reply.text
+
+    card = edited(await chat.tap(buttons(reply)["💲 Minimum: off"]))
+    assert "💲 Minimum: $1" in buttons(card)
+    card = edited(await chat.tap(buttons(card)["💲 Minimum: $1"]))
+    assert "transfers under $10 are skipped" in card.text
+    card = edited(await chat.tap(buttons(card)["🪙 Unrecognized tokens: hidden"]))
+    assert "🪙 Unrecognized tokens: shown" in buttons(card)
+
+    card = edited(await chat.tap(buttons(card)["▫️ Sepolia (testnet)"]))  # a new network
+    async with sessions() as session:
+        rows = (await session.scalars(select(Watch))).all()
+    assert {(w.min_usd, w.hide_unknown) for w in rows} == {(10, False)}
+
+    for _ in range(3):  # $100, $1,000, then off again
+        card = edited(
+            await chat.tap(buttons(card)[next(b for b in buttons(card) if "Minimum" in b)])
+        )
+    assert "💲 Minimum: off" in buttons(card)

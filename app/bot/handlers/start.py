@@ -11,7 +11,8 @@ HELP = (
     "Wallet Radar watches public EVM wallets. It only reads the blockchain: "
     "it never asks for a private key or seed phrase.\n\n"
     "/watch 0x… [name]: start watching a wallet\n"
-    "/wallets: see your wallets, change networks, pause or remove them\n\n"
+    "/wallets: see your wallets, change networks, filters, pause or remove\n"
+    "/balance: what a wallet holds on each network\n\n"
     "You get a message for every new transfer of the native coin or of a token."
 )
 

@@ -40,6 +40,9 @@ class Watch(Base):
     address: Mapped[str] = mapped_column(String(42))  # lowercase 0x...
     label: Mapped[str | None] = mapped_column(String(64))
     paused: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Transfers worth less than this many dollars are not reported (0 = report everything).
+    min_usd: Mapped[Decimal] = mapped_column(Numeric(18, 2), server_default=text("0"))
+    hide_unknown: Mapped[bool] = mapped_column(server_default=text("true"))
     # Events from blocks before this one are not reported (the head when the watch was added).
     start_block: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -89,3 +92,5 @@ class Event(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Found, but held back by the wallet's filters. Kept so nothing silently disappears.
+    suppressed: Mapped[bool] = mapped_column(server_default=text("false"))

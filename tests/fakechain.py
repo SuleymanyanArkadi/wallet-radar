@@ -1,6 +1,6 @@
 """An in-memory chain that answers the RPC calls the scanner makes."""
 
-from app.rpc import RangeLimit, Reverted, hex_to_int
+from app.rpc import RangeLimit, Reverted, RpcUnavailable, hex_to_int
 from app.services.scanner import address_topic
 
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
@@ -26,6 +26,9 @@ class FakeChain:
         self.tokens: dict[str, tuple[str, int]] = {USDC: ("USDC", 6)}
         self.log_calls: list[tuple[int, int]] = []
         self.blocks_read: list[int] = []
+        self.balances: dict[str, int] = {}  # native balances
+        self.token_balances: dict[tuple[str, str], int] = {}  # (token, owner) -> amount
+        self.broken = False
 
     def send(self, block: int, sender: str, to: str, wei: int, tx_hash: str) -> None:
         self.transactions.setdefault(block, []).append(
@@ -74,7 +77,15 @@ class FakeChain:
     async def tx_succeeded(self, tx_hash: str) -> bool:
         return tx_hash not in self.failed
 
+    async def get_balance(self, address: str) -> int:
+        if self.broken:
+            raise RpcUnavailable("down")
+        return self.balances.get(address, 0)
+
     async def eth_call(self, to: str, data: str) -> str:
+        if data.startswith("0x70a08231"):  # balanceOf(owner)
+            owner = "0x" + data[-40:]
+            return hex(self.token_balances.get((to, owner), 0))
         if to not in self.tokens:
             raise Reverted(3, "execution reverted")
         symbol, decimals = self.tokens[to]

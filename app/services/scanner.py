@@ -31,6 +31,7 @@ class ChainRpc(Protocol):
     async def get_block(self, number: int) -> dict | None: ...
     async def get_logs(self, from_block: int, to_block: int, topics: list) -> list[dict]: ...
     async def tx_succeeded(self, tx_hash: str) -> bool: ...
+    async def get_balance(self, address: str) -> int: ...
     async def eth_call(self, to: str, data: str) -> str: ...
 
 
@@ -193,15 +194,16 @@ async def _token_transfers(
     found = []
     for (tx, log_index), entry in logs.items():
         sender, recipient = topic_address(entry["topics"][1]), topic_address(entry["topics"][2])
-        if entry["data"] in ("0x", ""):
-            continue
+        amount = hex_to_int(entry["data"]) if entry["data"] not in ("0x", "") else 0
+        if amount == 0:
+            continue  # zero-value transfers are how address-poisoning scams start
         matched = {w.id: w for a in (sender, recipient) for w in by_address.get(a, [])}
         found.append(
             {
                 "token": entry["address"].lower(),
                 "from": sender,
                 "to": recipient,
-                "amount": hex_to_int(entry["data"]),
+                "amount": amount,
                 "tx": tx,
                 "log_index": log_index,
                 "block": hex_to_int(entry["blockNumber"]),

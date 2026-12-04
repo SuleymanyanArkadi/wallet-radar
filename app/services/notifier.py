@@ -21,7 +21,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Event, Token, Watch
+from app.services.filters import wanted
 from app.services.format import describe
+from app.services.prices import PriceFeed
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +47,15 @@ async def _send(bot: Bot, user_id: int, text: str) -> None:
             await asyncio.sleep(error.retry_after)
 
 
-async def _mark(sessions: async_sessionmaker[AsyncSession], ids: list[int]) -> None:
+async def _mark(
+    sessions: async_sessionmaker[AsyncSession], ids: list[int], suppressed: bool = False
+) -> None:
     if ids:
         async with sessions.begin() as session:
             await session.execute(
                 update(Event)
                 .where(Event.id.in_(ids), Event.notified_at.is_(None))
-                .values(notified_at=func.now())
+                .values(notified_at=func.now(), suppressed=suppressed)
             )
 
 
@@ -66,8 +70,11 @@ async def _user_blocked_the_bot(sessions: async_sessionmaker[AsyncSession], user
         await session.execute(update(Watch).where(Watch.user_id == user_id).values(paused=True))
 
 
-async def deliver_pending(bot: Bot, sessions: async_sessionmaker[AsyncSession]) -> int:
+async def deliver_pending(
+    bot: Bot, sessions: async_sessionmaker[AsyncSession], prices: PriceFeed | None = None
+) -> int:
     """Sends what is waiting. Returns the number of messages sent."""
+    prices = prices or PriceFeed()
     async with sessions() as session:
         rows = (
             await session.execute(
@@ -85,8 +92,13 @@ async def deliver_pending(bot: Bot, sessions: async_sessionmaker[AsyncSession]) 
             tokens = {(t.chain_id, t.address): t for t in found}
 
     by_user: dict[int, list[tuple[Event, Watch]]] = defaultdict(list)
+    held_back = []
     for event, watch in rows:
-        by_user[watch.user_id].append((event, watch))
+        if await wanted(event, watch, prices):
+            by_user[watch.user_id].append((event, watch))
+        else:
+            held_back.append(event.id)
+    await _mark(sessions, held_back, suppressed=True)
 
     sent = 0
     for user_id, items in by_user.items():
@@ -118,11 +130,15 @@ async def deliver_pending(bot: Bot, sessions: async_sessionmaker[AsyncSession]) 
 
 
 async def run_notifier(
-    bot: Bot, sessions: async_sessionmaker[AsyncSession], interval: float = 2.0
+    bot: Bot,
+    sessions: async_sessionmaker[AsyncSession],
+    prices: PriceFeed | None = None,
+    interval: float = 2.0,
 ) -> None:
+    prices = prices or PriceFeed()
     while True:
         try:
-            await deliver_pending(bot, sessions)
+            await deliver_pending(bot, sessions, prices)
         except asyncio.CancelledError:
             raise
         except Exception:

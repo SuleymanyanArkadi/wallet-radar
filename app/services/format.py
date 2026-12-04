@@ -5,6 +5,7 @@ from html import escape
 
 from app.chains import BY_ID
 from app.db.models import Event, Token, Watch
+from app.known_tokens import known_token
 from app.services.addresses import checksummed, short
 
 NATIVE_DECIMALS = 18
@@ -29,16 +30,17 @@ def wallet_name(watch: Watch) -> str:
 
 def describe(event: Event, watch: Watch, token: Token | None) -> str:
     chain = BY_ID[event.chain_id]
+    known = known_token(event.chain_id, event.token_address)
     if event.kind == "native":
         amount = f"{format_amount(event.amount, NATIVE_DECIMALS)} {chain.symbol}"
-        unknown = False
+    elif known:
+        amount = f"{format_amount(event.amount, known.decimals)} {escape(known.symbol)}"
     elif token and token.decimals is not None:
         symbol = escape(token.symbol or "tokens")
         amount = f"{format_amount(event.amount, token.decimals)} {symbol}"
-        unknown = token.symbol is None
     else:
         amount = f"{int(event.amount)} units of an unrecognized token"
-        unknown = True
+    unrecognized = event.kind == "erc20" and known is None
 
     heading = {
         "in": f"📥 Received {amount}",
@@ -60,7 +62,7 @@ def describe(event: Event, watch: Watch, token: Token | None) -> str:
             f'Token contract: <a href="{chain.explorer}/token/{token_address}">'
             f"{short(token_address)}</a>"
         )
-        if unknown:
-            lines.append("⚠️ Unrecognized token: anyone can create tokens with any name.")
+        if unrecognized:
+            lines.append("⚠️ Not a well-known token: anyone can create a token with any name.")
     lines.append(f'<a href="{chain.explorer}/tx/{event.tx_hash}">View transaction</a>')
     return "\n".join(lines)

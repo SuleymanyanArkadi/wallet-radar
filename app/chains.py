@@ -17,6 +17,7 @@ class Chain:
     # Native transfers are found by reading every block, one request per block.
     # Chains with sub-second blocks need a paid RPC for that, so they report tokens only.
     scan_native: bool = True
+    price_id: str | None = None  # CoinGecko id of the native coin, for dollar values
 
 
 CHAINS: dict[str, Chain] = {
@@ -32,6 +33,7 @@ CHAINS: dict[str, Chain] = {
             confirmations=3,
             poll_seconds=12,
             max_range=25,
+            price_id="ethereum",
         ),
         Chain(
             8453,
@@ -43,6 +45,7 @@ CHAINS: dict[str, Chain] = {
             confirmations=5,
             poll_seconds=4,
             max_range=25,
+            price_id="ethereum",
         ),
         Chain(
             137,
@@ -54,6 +57,7 @@ CHAINS: dict[str, Chain] = {
             confirmations=10,
             poll_seconds=4,
             max_range=25,
+            price_id="polygon-ecosystem-token",
         ),
         Chain(
             56,
@@ -66,6 +70,7 @@ CHAINS: dict[str, Chain] = {
             poll_seconds=3,
             max_range=25,
             scan_native=False,
+            price_id="binancecoin",
         ),
         Chain(
             42161,
@@ -78,6 +83,7 @@ CHAINS: dict[str, Chain] = {
             poll_seconds=3,
             max_range=25,
             scan_native=False,
+            price_id="ethereum",
         ),
         Chain(
             11155111,

@@ -27,6 +27,19 @@ def wallet_card(wallet: Wallet) -> InlineKeyboardMarkup:
             text=f"{mark} {chain.name}{tokens_only}", callback_data=data("tg", wallet.address, key)
         )
     builder.adjust(2)
+    minimum = f"${wallet.min_usd:,.0f}" if wallet.min_usd > 0 else "off"
+    unknown = "hidden" if wallet.hide_unknown else "shown"
+    builder.row(
+        InlineKeyboardButton(
+            text=f"💲 Minimum: {minimum}", callback_data=data("mn", wallet.address)
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=f"🪙 Unrecognized tokens: {unknown}", callback_data=data("uk", wallet.address)
+        )
+    )
+    builder.row(InlineKeyboardButton(text="💰 Balance", callback_data=data("bl", wallet.address)))
     pause = "▶️ Resume" if wallet.paused else "⏸ Pause"
     builder.row(
         InlineKeyboardButton(text=pause, callback_data=data("ps", wallet.address)),
@@ -50,4 +63,14 @@ def confirm_removal(address: str) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="Yes, remove", callback_data=data("rmy", address))
     builder.button(text="Cancel", callback_data=data("w", address))
+    return builder.as_markup()
+
+
+def balance_choice(items: list[Wallet]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for wallet in items:
+        builder.button(
+            text=wallet.label or short(wallet.address), callback_data=data("bl", wallet.address)
+        )
+    builder.adjust(1)
     return builder.as_markup()

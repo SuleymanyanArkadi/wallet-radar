@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.bot import keyboards
 from app.chains import CHAINS
 from app.db.users import upsert_user
-from app.services import wallets
+from app.services import balances, wallets
 from app.services.addresses import checksummed, parse_address
+from app.services.prices import PriceFeed
+from app.services.scanner import ChainRpc
 from app.services.wallets import Wallet
 
 router = Router()
@@ -21,6 +23,7 @@ MAX_LABEL = 40
 USAGE = (
     "Send a wallet address to watch it, optionally with a name:\n"
     "/watch 0x… Treasury\n\n"
+    "/balance shows what a wallet holds.\n\n"
     "It is watched on Ethereum, Base, Polygon, BNB Chain and Arbitrum. "
     "You can change the networks afterwards."
 )
@@ -29,7 +32,14 @@ USAGE = (
 def card_text(wallet: Wallet, note: str = "") -> str:
     title = escape(wallet.label) if wallet.label else "Wallet"
     status = "⏸ paused" if wallet.paused else "👀 watching"
-    lines = [f"<b>{title}</b>", f"<code>{checksummed(wallet.address)}</code>", f"Status: {status}"]
+    minimum = f"transfers under ${wallet.min_usd:,.0f} are skipped" if wallet.min_usd > 0 else "off"
+    lines = [
+        f"<b>{title}</b>",
+        f"<code>{checksummed(wallet.address)}</code>",
+        f"Status: {status}",
+        f"Minimum: {minimum}",
+        "Unrecognized tokens: " + ("hidden" if wallet.hide_unknown else "shown"),
+    ]
     if note:
         lines.append(note)
     lines.append("Tap a network to switch it on or off.")
@@ -143,6 +153,95 @@ async def toggle_pause(callback: CallbackQuery, sessions: async_sessionmaker[Asy
         if wallet:
             await wallets.set_paused(session, callback.from_user.id, address, not wallet.paused)
     await _card(callback, sessions, address)
+
+
+@router.callback_query(F.data.startswith("mn:"))
+async def cycle_minimum(
+    callback: CallbackQuery, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    _, address, _ = keyboards.parse(callback.data or "")
+    async with sessions.begin() as session:
+        await wallets.cycle_minimum(session, callback.from_user.id, address)
+    await _card(callback, sessions, address)
+
+
+@router.callback_query(F.data.startswith("uk:"))
+async def toggle_unknown(
+    callback: CallbackQuery, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    _, address, _ = keyboards.parse(callback.data or "")
+    async with sessions.begin() as session:
+        await wallets.toggle_unknown(session, callback.from_user.id, address)
+    await _card(callback, sessions, address)
+
+
+@router.callback_query(F.data.startswith("bl:"))
+async def balance_button(
+    callback: CallbackQuery,
+    sessions: async_sessionmaker[AsyncSession],
+    rpcs: dict[str, ChainRpc],
+    prices: PriceFeed,
+) -> None:
+    _, address, _ = keyboards.parse(callback.data or "")
+    await callback.answer("Reading balances…")
+    if isinstance(callback.message, Message):
+        await _send_balance(
+            callback.message, callback.from_user.id, address, sessions, rpcs, prices
+        )
+
+
+@router.message(Command("balance"))
+async def balance(
+    message: Message,
+    command: CommandObject,
+    sessions: async_sessionmaker[AsyncSession],
+    rpcs: dict[str, ChainRpc],
+    prices: PriceFeed,
+) -> None:
+    if message.from_user is None:
+        return
+    user_id = message.from_user.id
+    async with sessions() as session:
+        items = await wallets.list_wallets(session, user_id)
+    if not items:
+        await message.answer(list_text(items), parse_mode=None)
+        return
+    wanted = (command.args or "").strip()
+    if wanted:
+        address = parse_address(wanted)
+        match = [
+            w
+            for w in items
+            if w.address == address or (w.label and w.label.lower() == wanted.lower())
+        ]
+        if not match:
+            await message.answer("I am not watching that wallet. See /wallets.", parse_mode=None)
+            return
+        items = match
+    if len(items) > 1:
+        buttons = keyboards.balance_choice(items)
+        await message.answer("Which wallet?", parse_mode=None, reply_markup=buttons)
+        return
+    await _send_balance(message, user_id, items[0].address, sessions, rpcs, prices)
+
+
+async def _send_balance(
+    message: Message,
+    user_id: int,
+    address: str,
+    sessions: async_sessionmaker[AsyncSession],
+    rpcs: dict[str, ChainRpc],
+    prices: PriceFeed,
+) -> None:
+    async with sessions() as session:
+        wallet = await wallets.get_wallet(session, user_id, address)
+    if wallet is None:
+        await message.answer("That wallet is no longer in your list.", parse_mode=None)
+        return
+    waiting = await message.answer("Reading balances…", parse_mode=None)
+    results = await balances.wallet_balances(rpcs, wallet)
+    text = await balances.render(wallet, results, prices)
+    await waiting.edit_text(text, parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("rm:"))

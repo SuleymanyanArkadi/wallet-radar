@@ -189,3 +189,12 @@ async def test_a_new_watch_reports_only_what_happens_after_it_was_added(sessions
     node.send(1005, OTHER, ME, 5 * 10**18, "0xnew")
     assert await scan(sessions, node) == 1
     assert [e.tx_hash for e in await events(sessions)] == ["0xnew"]
+
+
+async def test_zero_value_token_transfers_are_ignored(sessions, watch):
+    node = FakeChain()
+    node.transfer(93, USDC, OTHER, ME, 0, "0xpoison")  # how address poisoning begins
+    node.transfer(94, USDC, OTHER, ME, 1, "0xreal")
+
+    assert await scan(sessions, node) == 1
+    assert [e.tx_hash for e in await events(sessions)] == ["0xreal"]

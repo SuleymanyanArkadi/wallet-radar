@@ -123,6 +123,9 @@ class Rpc:
         receipt = await self.call("eth_getTransactionReceipt", [tx_hash])
         return bool(receipt) and receipt.get("status") == "0x1"
 
+    async def get_balance(self, address: str) -> int:
+        return hex_to_int(await self.call("eth_getBalance", [address, "latest"]))
+
     async def eth_call(self, to: str, data: str) -> str:
         return await self.call("eth_call", [{"to": to, "data": data}, "latest"])
 

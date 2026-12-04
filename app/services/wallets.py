@@ -1,6 +1,7 @@
 """A wallet is one address of one user, watched on one or more chains."""
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,12 +23,23 @@ class Wallet:
     label: str | None
     paused: bool
     chain_ids: set[int] = field(default_factory=set)
+    min_usd: Decimal = Decimal(0)
+    hide_unknown: bool = True
 
 
 def _group(rows) -> list[Wallet]:
     wallets: dict[str, Wallet] = {}
     for watch in rows:
-        wallet = wallets.setdefault(watch.address, Wallet(watch.address, watch.label, watch.paused))
+        wallet = wallets.setdefault(
+            watch.address,
+            Wallet(
+                watch.address,
+                watch.label,
+                watch.paused,
+                min_usd=watch.min_usd,
+                hide_unknown=watch.hide_unknown,
+            ),
+        )
         wallet.chain_ids.add(watch.chain_id)
     return list(wallets.values())
 
@@ -92,9 +104,41 @@ async def toggle_chain(
             address=address,
             label=wallet.label,
             paused=wallet.paused,
+            min_usd=wallet.min_usd,
+            hide_unknown=wallet.hide_unknown,
         )
     )
     return True
+
+
+MINIMUMS = (Decimal(0), Decimal(1), Decimal(10), Decimal(100), Decimal(1000))
+
+
+async def cycle_minimum(session: AsyncSession, user_id: int, address: str) -> Decimal | None:
+    """Moves to the next preset minimum in dollars (off, 1, 10, 100, 1000, off, ...)."""
+    wallet = await get_wallet(session, user_id, address)
+    if wallet is None:
+        return None
+    index = MINIMUMS.index(wallet.min_usd) if wallet.min_usd in MINIMUMS else -1
+    new = MINIMUMS[(index + 1) % len(MINIMUMS)]
+    await session.execute(
+        update(Watch).where(Watch.user_id == user_id, Watch.address == address).values(min_usd=new)
+    )
+    return new
+
+
+async def toggle_unknown(session: AsyncSession, user_id: int, address: str) -> bool | None:
+    """Switches whether transfers of unrecognized tokens are hidden. Returns the new state."""
+    wallet = await get_wallet(session, user_id, address)
+    if wallet is None:
+        return None
+    new = not wallet.hide_unknown
+    await session.execute(
+        update(Watch)
+        .where(Watch.user_id == user_id, Watch.address == address)
+        .values(hide_unknown=new)
+    )
+    return new
 
 
 async def set_paused(session: AsyncSession, user_id: int, address: str, paused: bool) -> None:
