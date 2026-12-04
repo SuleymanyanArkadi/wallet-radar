@@ -1,0 +1,101 @@
+"""The chains the bot can watch. Adding a chain is adding one entry here."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Chain:
+    chain_id: int
+    key: str  # used in settings and in callback data
+    name: str
+    symbol: str  # the native coin
+    explorer: str  # base URL of a block explorer
+    rpc_urls: tuple[str, ...]  # public endpoints, tried in order
+    confirmations: int  # events are reported this many blocks after they happen
+    poll_seconds: float
+    max_range: int  # blocks per eth_getLogs request; shrinks if the provider refuses it
+    # Native transfers are found by reading every block, one request per block.
+    # Chains with sub-second blocks need a paid RPC for that, so they report tokens only.
+    scan_native: bool = True
+
+
+CHAINS: dict[str, Chain] = {
+    chain.key: chain
+    for chain in (
+        Chain(
+            1,
+            "ethereum",
+            "Ethereum",
+            "ETH",
+            "https://etherscan.io",
+            ("https://ethereum-rpc.publicnode.com", "https://eth-mainnet.public.blastapi.io"),
+            confirmations=3,
+            poll_seconds=12,
+            max_range=25,
+        ),
+        Chain(
+            8453,
+            "base",
+            "Base",
+            "ETH",
+            "https://basescan.org",
+            ("https://base-rpc.publicnode.com", "https://base.drpc.org"),
+            confirmations=5,
+            poll_seconds=4,
+            max_range=25,
+        ),
+        Chain(
+            137,
+            "polygon",
+            "Polygon",
+            "POL",
+            "https://polygonscan.com",
+            ("https://polygon-bor-rpc.publicnode.com",),
+            confirmations=10,
+            poll_seconds=4,
+            max_range=25,
+        ),
+        Chain(
+            56,
+            "bsc",
+            "BNB Chain",
+            "BNB",
+            "https://bscscan.com",
+            ("https://bsc-rpc.publicnode.com",),
+            confirmations=10,
+            poll_seconds=3,
+            max_range=25,
+            scan_native=False,
+        ),
+        Chain(
+            42161,
+            "arbitrum",
+            "Arbitrum",
+            "ETH",
+            "https://arbiscan.io",
+            ("https://arbitrum-one-rpc.publicnode.com",),
+            confirmations=20,
+            poll_seconds=3,
+            max_range=25,
+            scan_native=False,
+        ),
+        Chain(
+            11155111,
+            "sepolia",
+            "Sepolia (testnet)",
+            "ETH",
+            "https://sepolia.etherscan.io",
+            ("https://ethereum-sepolia-rpc.publicnode.com",),
+            confirmations=2,
+            poll_seconds=12,
+            max_range=25,
+        ),
+    )
+}
+
+BY_ID: dict[int, Chain] = {chain.chain_id: chain for chain in CHAINS.values()}
+
+
+def rpc_urls(chain: Chain, overrides: dict[str, list[str]]) -> tuple[str, ...]:
+    """The URLs from the RPC_URLS setting, or the public defaults."""
+    return tuple(overrides.get(chain.key) or chain.rpc_urls)

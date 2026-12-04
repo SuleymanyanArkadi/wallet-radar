@@ -1,0 +1,66 @@
+"""Message texts. Everything that comes from the chain or from users is escaped or sanitized."""
+
+from decimal import Decimal, localcontext
+from html import escape
+
+from app.chains import BY_ID
+from app.db.models import Event, Token, Watch
+from app.services.addresses import checksummed, short
+
+NATIVE_DECIMALS = 18
+
+
+def format_amount(raw: int | Decimal, decimals: int) -> str:
+    with localcontext() as context:
+        context.prec = 120  # spam tokens report amounts up to 2**256
+        value = Decimal(int(raw)).scaleb(-decimals)
+        if value == 0:
+            return "0"
+        if value < Decimal("0.000001"):
+            return "<0.000001"
+        text = f"{value.quantize(Decimal('0.000001')):,f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def wallet_name(watch: Watch) -> str:
+    address = short(checksummed(watch.address))
+    return f"{escape(watch.label)} ({address})" if watch.label else address
+
+
+def describe(event: Event, watch: Watch, token: Token | None) -> str:
+    chain = BY_ID[event.chain_id]
+    if event.kind == "native":
+        amount = f"{format_amount(event.amount, NATIVE_DECIMALS)} {chain.symbol}"
+        unknown = False
+    elif token and token.decimals is not None:
+        symbol = escape(token.symbol or "tokens")
+        amount = f"{format_amount(event.amount, token.decimals)} {symbol}"
+        unknown = token.symbol is None
+    else:
+        amount = f"{int(event.amount)} units of an unrecognized token"
+        unknown = True
+
+    heading = {
+        "in": f"📥 Received {amount}",
+        "out": f"📤 Sent {amount}",
+        "self": f"🔁 Sent {amount} to itself",
+    }[event.direction]
+    lines = [
+        f"<b>{heading}</b>",
+        f"Wallet: {wallet_name(watch)}",
+        f"Network: {escape(chain.name)}",
+    ]
+    if event.counterparty and event.direction != "self":
+        label = "From" if event.direction == "in" else "To"
+        other = checksummed(event.counterparty)
+        lines.append(f'{label}: <a href="{chain.explorer}/address/{other}">{short(other)}</a>')
+    if event.token_address:
+        token_address = checksummed(event.token_address)
+        lines.append(
+            f'Token contract: <a href="{chain.explorer}/token/{token_address}">'
+            f"{short(token_address)}</a>"
+        )
+        if unknown:
+            lines.append("⚠️ Unrecognized token: anyone can create tokens with any name.")
+    lines.append(f'<a href="{chain.explorer}/tx/{event.tx_hash}">View transaction</a>')
+    return "\n".join(lines)
