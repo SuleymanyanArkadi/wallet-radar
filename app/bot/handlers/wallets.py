@@ -1,3 +1,4 @@
+import logging
 from html import escape
 
 from aiogram import F, Router
@@ -15,6 +16,7 @@ from app.services.prices import PriceFeed
 from app.services.scanner import ChainRpc
 from app.services.wallets import Wallet
 
+log = logging.getLogger(__name__)
 router = Router()
 router.message.filter(F.chat.type == "private")
 router.callback_query.filter(F.message.chat.type == "private")
@@ -239,9 +241,15 @@ async def _send_balance(
         await message.answer("That wallet is no longer in your list.", parse_mode=None)
         return
     waiting = await message.answer("Reading balances…", parse_mode=None)
-    results = await balances.wallet_balances(rpcs, wallet)
-    text = await balances.render(wallet, results, prices)
-    await waiting.edit_text(text, parse_mode="HTML")
+    try:
+        results = await balances.wallet_balances(rpcs, wallet)
+        text = await balances.render(wallet, results, prices)
+        await waiting.edit_text(text, parse_mode="HTML")
+    except Exception:
+        log.exception("balance for %s failed", address)
+        await waiting.edit_text(
+            "Could not read the balances right now. Please try again in a minute.", parse_mode=None
+        )
 
 
 @router.callback_query(F.data.startswith("rm:"))

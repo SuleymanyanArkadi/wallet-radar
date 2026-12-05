@@ -31,7 +31,7 @@ CHAINS: dict[str, Chain] = {
             "https://etherscan.io",
             ("https://ethereum-rpc.publicnode.com", "https://eth-mainnet.public.blastapi.io"),
             confirmations=3,
-            poll_seconds=12,
+            poll_seconds=5,
             max_range=25,
             price_id="ethereum",
         ),

@@ -18,7 +18,7 @@ def format_amount(raw: int | Decimal, decimals: int) -> str:
         if value == 0:
             return "0"
         if value < Decimal("0.000001"):
-            return "<0.000001"
+            return "under 0.000001"
         text = f"{value.quantize(Decimal('0.000001')):,f}".rstrip("0").rstrip(".")
     return text or "0"
 

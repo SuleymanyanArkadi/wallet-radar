@@ -75,7 +75,7 @@ def test_amounts():
     assert format_amount(2_500_000, 6) == "2.5"
     assert format_amount(1234567 * 10**18, 18) == "1,234,567"
     assert format_amount(760670000000000, 18) == "0.000761"
-    assert format_amount(1, 18) == "<0.000001"
+    assert format_amount(1, 18) == "under 0.000001"
     assert format_amount(0, 6) == "0"
     assert format_amount(2**256 - 1, 0).startswith("115,792,089,237,316,195")  # spam tokens
 
@@ -340,3 +340,14 @@ async def test_approvals_ignore_the_dust_and_unknown_token_filters(sessions):
 
     assert await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES) == 1
     assert "Not a well-known token" in telegram.sent[0].text
+
+
+async def test_a_tiny_transfer_is_still_valid_html(sessions):
+    # "<0.000001" once broke the message: Telegram read it as a tag and refused it.
+    await add_events(sessions, amount=5)
+    telegram = FakeTelegram()
+
+    await deliver_pending(bot_with(telegram), sessions, FAKE_PRICES)
+
+    assert "under 0.000001 ETH" in telegram.sent[0].text
+    assert "<0." not in telegram.sent[0].text

@@ -84,3 +84,32 @@ async def test_unknown_wallet_in_balance(sessions):
     reply = await chat.say(f"/balance 0x{9:040x}")
 
     assert "not watching that wallet" in reply.text
+
+
+async def test_dust_balances_do_not_break_the_message():
+    node = FakeChain()
+    node.balances[ME] = 5  # 5 wei
+    text = await balances.render(
+        WALLET,
+        await balances.wallet_balances({"ethereum": node}, Wallet(ME, None, False, {1})),
+        PRICES,
+    )
+
+    assert "under 0.000001 ETH" in text and "<0." not in text
+
+
+async def test_balance_failure_gets_a_friendly_reply(sessions):
+    DISPATCHER["sessions"] = sessions
+
+    class Exploding(FakeChain):
+        async def get_balance(self, address):
+            raise RuntimeError("something unexpected")
+
+    DISPATCHER["rpcs"] = {"ethereum": Exploding()}
+    DISPATCHER["prices"] = PRICES
+    chat = Chatter()
+    await chat.say(f"/watch {ME} Treasury")
+
+    sent = await chat.tap_command("/balance")
+
+    assert "Could not read the balances" in edited(sent).text
