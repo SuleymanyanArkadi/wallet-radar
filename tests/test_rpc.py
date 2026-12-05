@@ -93,3 +93,16 @@ async def test_reports_when_every_endpoint_is_down(server):
     with pytest.raises(RpcUnavailable):
         await rpc.block_number()
     await rpc.close()
+
+
+async def test_an_api_key_in_the_url_never_reaches_the_error(server):
+    urls, _ = server
+    secret_url = urls[0] + "v2/SuperSecretKey"  # the broken endpoint, with a key-like path
+    rpc = Rpc([secret_url])
+
+    with pytest.raises(RpcUnavailable) as caught:
+        await rpc.block_number()
+    await rpc.close()
+
+    shown = " ".join(repr(e) for e in (caught.value, caught.value.__cause__))
+    assert "SuperSecretKey" not in shown

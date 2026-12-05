@@ -18,9 +18,13 @@ Edit `.env` before starting:
 - `BOT_TOKEN` from @BotFather
 - `POSTGRES_PASSWORD`, and the same password inside `DATABASE_URL`. PostgreSQL
   reads it only when it creates the database, so set it before the first start
-- `RPC_URLS`: your own endpoints. Public ones work for a demo, but they limit
-  requests and can go down. Example:
-  `RPC_URLS={"ethereum": ["https://eth-mainnet.g.alchemy.com/v2/KEY"], "base": ["https://base-mainnet.g.alchemy.com/v2/KEY"]}`
+- `ALCHEMY_API_KEY`: one key from the Alchemy dashboard covers every network. Public
+  endpoints work for a demo, but they limit requests and can go down. On
+  Alchemy's free plan `eth_getLogs` accepts only 10 blocks per request; the bot
+  adapts to that on its own. Keys never appear in the bot's logs
+- `RPC_URLS`: optional, your own endpoints per network (any provider). Networks listed
+  there ignore `ALCHEMY_API_KEY`. Example:
+  `RPC_URLS={"ethereum": ["https://node.example/KEY"], "base": ["https://node.example2/KEY"]}`
 
 ```bash
 docker compose up -d --build

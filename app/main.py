@@ -24,7 +24,8 @@ async def main() -> None:
     unknown = settings.rpc_urls.keys() - CHAINS.keys()
     if unknown:
         raise SystemExit(f"RPC_URLS names unknown chains: {', '.join(sorted(unknown))}")
-    rpcs = {key: Rpc(rpc_urls(chain, settings.rpc_urls)) for key, chain in CHAINS.items()}
+    alchemy = settings.alchemy_api_key.get_secret_value() if settings.alchemy_api_key else None
+    rpcs = {key: Rpc(rpc_urls(chain, settings.rpc_urls, alchemy)) for key, chain in CHAINS.items()}
     dispatcher = build_dispatcher(sessions, rpcs, prices)
     scanners = [
         asyncio.create_task(run_chain(sessions, chain, rpcs[key])) for key, chain in CHAINS.items()

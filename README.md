@@ -51,8 +51,9 @@ docker compose up -d --build
 ```
 
 The bot works out of the box with free public RPC endpoints. They are rate
-limited and sometimes unavailable, so for anything serious put your own
-endpoints (Alchemy, Infura, your node) into `RPC_URLS`.
+limited and sometimes unavailable, so for anything serious set `ALCHEMY_API_KEY`
+(one key covers every network; public endpoints stay as a fallback) or give your
+own endpoints per network in `RPC_URLS`.
 
 For a server, backups and updates, see [docs/deployment.md](docs/deployment.md).
 
@@ -63,7 +64,8 @@ For a server, backups and updates, see [docs/deployment.md](docs/deployment.md).
 | `BOT_TOKEN` | required | Token from @BotFather |
 | `DATABASE_URL` | required | `postgresql+asyncpg://…` |
 | `POSTGRES_PASSWORD` | `radar` | Password of the bundled database |
-| `RPC_URLS` | public endpoints | JSON, e.g. `{"ethereum": ["https://…"], "base": ["https://…"]}` |
+| `ALCHEMY_API_KEY` | empty | One [Alchemy](https://dashboard.alchemy.com) key for all networks |
+| `RPC_URLS` | none | JSON with your own endpoints per network, e.g. `{"ethereum": ["https://…"]}`; these networks ignore the Alchemy key |
 
 Chains, confirmation depth and polling interval are in `app/chains.py`. Adding a
 network is adding one entry there. Well-known tokens are in `app/known_tokens.py`.

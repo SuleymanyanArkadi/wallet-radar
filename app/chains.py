@@ -18,6 +18,7 @@ class Chain:
     # Chains with sub-second blocks need a paid RPC for that, so they report tokens only.
     scan_native: bool = True
     price_id: str | None = None  # CoinGecko id of the native coin, for dollar values
+    alchemy: str | None = None  # network name in Alchemy URLs, <name>.g.alchemy.com
 
 
 CHAINS: dict[str, Chain] = {
@@ -34,6 +35,7 @@ CHAINS: dict[str, Chain] = {
             poll_seconds=5,
             max_range=25,
             price_id="ethereum",
+            alchemy="eth-mainnet",
         ),
         Chain(
             8453,
@@ -46,6 +48,7 @@ CHAINS: dict[str, Chain] = {
             poll_seconds=4,
             max_range=25,
             price_id="ethereum",
+            alchemy="base-mainnet",
         ),
         Chain(
             137,
@@ -58,6 +61,7 @@ CHAINS: dict[str, Chain] = {
             poll_seconds=4,
             max_range=25,
             price_id="polygon-ecosystem-token",
+            alchemy="polygon-mainnet",
         ),
         Chain(
             56,
@@ -71,6 +75,7 @@ CHAINS: dict[str, Chain] = {
             max_range=25,
             scan_native=False,
             price_id="binancecoin",
+            alchemy="bnb-mainnet",
         ),
         Chain(
             42161,
@@ -84,6 +89,7 @@ CHAINS: dict[str, Chain] = {
             max_range=25,
             scan_native=False,
             price_id="ethereum",
+            alchemy="arb-mainnet",
         ),
         Chain(
             11155111,
@@ -95,6 +101,7 @@ CHAINS: dict[str, Chain] = {
             confirmations=2,
             poll_seconds=12,
             max_range=25,
+            alchemy="eth-sepolia",
         ),
     )
 }
@@ -102,6 +109,12 @@ CHAINS: dict[str, Chain] = {
 BY_ID: dict[int, Chain] = {chain.chain_id: chain for chain in CHAINS.values()}
 
 
-def rpc_urls(chain: Chain, overrides: dict[str, list[str]]) -> tuple[str, ...]:
-    """The URLs from the RPC_URLS setting, or the public defaults."""
-    return tuple(overrides.get(chain.key) or chain.rpc_urls)
+def rpc_urls(
+    chain: Chain, overrides: dict[str, list[str]], alchemy_key: str | None = None
+) -> tuple[str, ...]:
+    """RPC_URLS if given for this chain, else Alchemy (if a key is set) then the public ones."""
+    if overrides.get(chain.key):
+        return tuple(overrides[chain.key])
+    if alchemy_key and chain.alchemy:
+        return (f"https://{chain.alchemy}.g.alchemy.com/v2/{alchemy_key}", *chain.rpc_urls)
+    return chain.rpc_urls

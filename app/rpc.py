@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 
 import aiohttp
 
@@ -54,6 +55,14 @@ def classify(error: dict) -> RpcError:
     return RpcError(code, message)
 
 
+_URL_SECRET = re.compile(r"(/v2/|/v3/|[?&](?:apikey|api_key|key)=)[A-Za-z0-9_\-]+", re.IGNORECASE)
+
+
+def redact(text: str) -> str:
+    """Hides API keys that providers put into URLs, so they never reach logs or messages."""
+    return _URL_SECRET.sub(r"\1***", text)
+
+
 def hex_to_int(value: str) -> int:
     return int(value, 16)
 
@@ -80,8 +89,10 @@ class Rpc:
             except (RangeLimit, Reverted):
                 raise
             except (RpcError, aiohttp.ClientError, TimeoutError, ValueError) as error:
-                log.warning("RPC %s failed on endpoint %d: %s", method, index, error)
-                last = error
+                # aiohttp errors carry the full URL, which may contain an API key.
+                code = error.code if isinstance(error, RpcError) else getattr(error, "status", None)
+                last = RpcError(code, redact(str(error)))
+                log.warning("RPC %s failed on endpoint %d: %s", method, index, last)
                 continue
             self._preferred = index
             return result
