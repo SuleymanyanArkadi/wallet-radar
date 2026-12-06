@@ -9,6 +9,16 @@ approval that could let a contract spend the wallet's funds.
 **It only reads the blockchain.** It never asks for a private key or a seed
 phrase, and it cannot move funds.
 
+## Screenshots
+
+<p>
+  <img src="docs/img/wallet-card.png" alt="Wallet card with network switches and a minimum amount" width="320">
+  <img src="docs/img/transfer-alerts.png" alt="Transfer messages with a link to the transaction" width="280">
+  <img src="docs/img/balance.png" alt="Balance across networks with an approximate total in dollars" width="340">
+</p>
+
+Taken from a live run on a public Ethereum address.
+
 ## Features
 
 - `/watch 0x… [name]`: watch a wallet on Ethereum, Base, Polygon, BNB Chain and
